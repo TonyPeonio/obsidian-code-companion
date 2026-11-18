@@ -96,6 +96,52 @@ describe("upsertBlock", () => {
 	});
 });
 
+describe("upsertBlock keeps what the user wrote", () => {
+	const block = `${START_MARKER}\n- **r** · 1 commit · +1 −0 · 1 file\n${END_MARKER}`;
+	const block2 = `${START_MARKER}\n- **r** · 2 commits · +5 −1 · 2 files\n${END_MARKER}`;
+
+	it("does not treat a marker mentioned in a sentence as the start of the block", () => {
+		const note = `# Day\n\nFixed how \`${START_MARKER}\` is found.\n\nA paragraph I wrote by hand.\n\n## Code\n\n${block}\n\nafter\n`;
+		const out = upsertBlock(note, "## Code", block2);
+		expect(out).toBe(note.replace(block, block2));
+		expect(out).toContain("A paragraph I wrote by hand.");
+	});
+
+	it("keeps the note body when the end marker of an old block was deleted", () => {
+		// The block sits at the top under a renamed heading and lost its end marker while editing.
+		const note = `# Day\n\n## Work log\n\n${START_MARKER}\n- **r** · old\n\nMy notes for the day.\n\n## Ideas\n\nAn idea.\n`;
+		const first = upsertBlock(note, "## Code", block);
+		const second = upsertBlock(first, "## Code", block2);
+		for (const kept of ["- **r** · old", "My notes for the day.", "## Ideas", "An idea."]) expect(second).toContain(kept);
+		expect(second).toContain("2 commits");
+		expect(second.split(END_MARKER)).toHaveLength(2);
+		expect(upsertBlock(second, "## Code", block2)).toBe(second);
+	});
+
+	it("leaves a fenced example alone: markers and headings inside a code fence are text", () => {
+		const fence = "```markdown\n## Code\n\n" + START_MARKER + "\n- **example** · 3 commits\n" + END_MARKER + "\n```";
+		const note = `# Day\n\nThe README shows this:\n\n${fence}\n\n## Code\n\nreal section\n`;
+		const out = upsertBlock(note, "## Code", block);
+		expect(out).toBe(`# Day\n\nThe README shows this:\n\n${fence}\n\n## Code\n\n${block}\n\nreal section\n`);
+		expect(upsertBlock(out, "## Code", block2)).toBe(out.replace(block, block2));
+		const tilde = "~~~\n## Code\n~~~";
+		expect(upsertBlock(`${tilde}\n`, "## Code", block)).toBe(`${tilde}\n\n## Code\n\n${block}\n`);
+	});
+
+	it("does not take a line of the properties for the heading", () => {
+		const note = "---\ntitle: x\n## Code\n---\n\nbody\n";
+		expect(upsertBlock(note, "## Code", block)).toBe(`${note}\n## Code\n\n${block}\n`);
+	});
+
+	it("keeps Windows line endings when the note has them", () => {
+		const note = "# Day\r\n\r\n## Code\r\n\r\ntyped\r\n";
+		const out = upsertBlock(note, "## Code", block);
+		expect(out).toBe(`# Day\r\n\r\n## Code\r\n\r\n${block.replace(/\n/g, "\r\n")}\r\n\r\ntyped\r\n`);
+		expect(upsertBlock(out, "## Code", block)).toBe(out);
+		expect(existingBlock(out)).toBe("- **r** · 1 commit · +1 −0 · 1 file");
+	});
+});
+
 describe("daily note paths and templates", () => {
 	it("builds the path from folder, format and date", () => {
 		expect(dailyNotePath("Daily", "YYYY-MM-DD", TODAY)).toBe("Daily/2026-11-07.md");

@@ -70,26 +70,76 @@ function escapeRegExp(s: string): string {
 }
 
 /**
+ * For each line, true when it is not ordinary note text: the properties at the top of the note,
+ * or a fenced code block (fence lines included). A marker or a heading on such a line is
+ * something the user wrote about, not the block or the section.
+ */
+function literalLines(lines: string[]): boolean[] {
+	const literal = lines.map(() => false);
+	let i = 0;
+	if (lines[0] === "---") {
+		const close = lines.indexOf("---", 1);
+		if (close > 0) {
+			for (let k = 0; k <= close; k++) literal[k] = true;
+			i = close + 1;
+		}
+	}
+	let fence: { char: string; length: number } | null = null;
+	for (; i < lines.length; i++) {
+		const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i]);
+		if (fence) {
+			literal[i] = true;
+			if (m && m[1].charAt(0) === fence.char && m[1].length >= fence.length && !m[2].trim()) fence = null;
+		} else if (m && !(m[1].charAt(0) === "`" && m[2].includes("`"))) {
+			literal[i] = true;
+			fence = { char: m[1].charAt(0), length: m[1].length };
+		}
+	}
+	return literal;
+}
+
+/**
+ * The lines of the block: an end marker on a line of its own, and the nearest start marker on
+ * a line of its own above it. A marker inside a sentence, in a code fence, or without its
+ * partner is not a block, so nothing between stray markers is ever replaced.
+ */
+function findBlock(lines: string[]): { start: number; end: number } | undefined {
+	const literal = literalLines(lines);
+	let start = -1;
+	for (let i = 0; i < lines.length; i++) {
+		if (literal[i]) continue;
+		const line = lines[i].trim();
+		if (line === START_MARKER) start = i;
+		else if (line === END_MARKER && start >= 0) return { start, end: i };
+	}
+	return undefined;
+}
+
+/**
  * Replaces the marked block when one exists, otherwise inserts a fresh block under `heading`
- * (adding the heading at the end when the note has none). Never duplicates.
+ * (adding the heading at the end when the note has none). Never duplicates. Everything outside
+ * the block is kept as it was, line endings included.
  */
 export function upsertBlock(content: string, heading: string, block: string): string {
-	const text = content.replace(/\r\n/g, "\n");
-	const start = text.indexOf(START_MARKER);
-	const end = text.indexOf(END_MARKER, start < 0 ? 0 : start);
-	if (start >= 0 && end >= 0) {
-		const lineStart = text.lastIndexOf("\n", start - 1) + 1;
-		const endOfEnd = end + END_MARKER.length;
-		return text.slice(0, lineStart) + block + text.slice(endOfEnd);
-	}
-	const headingRe = new RegExp(`^${escapeRegExp(heading.trim())}[ \\t]*$`, "im");
-	const m = headingRe.exec(text);
-	if (m) {
-		const afterHeading = m.index + m[0].length;
-		let rest = text.slice(afterHeading);
-		rest = rest.replace(/^\n+/, "");
+	const crlf = content.includes("\r\n");
+	const out = upsertBlockLf(content.replace(/\r\n/g, "\n"), heading, block);
+	return crlf ? out.replace(/\n/g, "\r\n") : out;
+}
+
+function upsertBlockLf(text: string, heading: string, block: string): string {
+	const lines = text.split("\n");
+	const found = findBlock(lines);
+	if (found) return [...lines.slice(0, found.start), block, ...lines.slice(found.end + 1)].join("\n");
+	const headingRe = new RegExp(`^${escapeRegExp(heading.trim())}[ \\t]*$`, "i");
+	const literal = literalLines(lines);
+	const at = lines.findIndex((line, i) => !literal[i] && headingRe.test(line));
+	if (at >= 0) {
+		const rest = lines
+			.slice(at + 1)
+			.join("\n")
+			.replace(/^\n+/, "");
 		const sep = rest.length ? "\n\n" : "\n";
-		return `${text.slice(0, afterHeading)}\n\n${block}${sep}${rest}`;
+		return `${lines.slice(0, at + 1).join("\n")}\n\n${block}${sep}${rest}`;
 	}
 	const body = text.replace(/\s+$/, "");
 	return `${body ? `${body}\n\n` : ""}${heading.trim()}\n\n${block}\n`;
@@ -97,10 +147,9 @@ export function upsertBlock(content: string, heading: string, block: string): st
 
 /** The current block's inner lines (without markers), or undefined when the note has none. */
 export function existingBlock(content: string): string | undefined {
-	const start = content.indexOf(START_MARKER);
-	const end = content.indexOf(END_MARKER, start < 0 ? 0 : start);
-	if (start < 0 || end < 0) return undefined;
-	return content.slice(start + START_MARKER.length, end).replace(/^\n|\n$/g, "");
+	const lines = content.replace(/\r\n/g, "\n").split("\n");
+	const found = findBlock(lines);
+	return found ? lines.slice(found.start + 1, found.end).join("\n") : undefined;
 }
 
 // ---------------------------------------------------------------- daily note
