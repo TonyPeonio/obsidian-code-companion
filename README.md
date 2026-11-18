@@ -100,8 +100,8 @@ setting (`{{date}}`, `{{date:FORMAT}}`, `{{title}}`, `{{time}}`) or from a minim
 lives between `<!-- code-companion:start -->` and `<!-- code-companion:end -->`, each on a line of
 its own; when that pair exists it is replaced wherever it is, otherwise the block is inserted right
 under the heading (which is appended to the note when missing). Markers and headings inside a
-fenced code block or the properties are ignored, and a start marker without its end marker is left
-alone, so only the block itself is ever replaced. Uncommitted work comes from `git diff --numstat HEAD`
+fenced code block (one that is closed) or the properties are ignored, and a start marker without
+its end marker is left alone, so only the block itself is ever replaced. Uncommitted work comes from `git diff --numstat HEAD`
 plus the untracked count of `git status --porcelain`.
 
 **Links.** `origin` (or the override) is parsed in ssh (`git@host:owner/repo.git`), `ssh://` and

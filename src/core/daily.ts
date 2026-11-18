@@ -73,6 +73,10 @@ function escapeRegExp(s: string): string {
  * For each line, true when it is not ordinary note text: the properties at the top of the note,
  * or a fenced code block (fence lines included). A marker or a heading on such a line is
  * something the user wrote about, not the block or the section.
+ *
+ * A fence that is never closed is not counted: everything after it would be literal, the block
+ * written at the end of the note included, so every run would add one more block. Those lines
+ * are read as ordinary text, which is what 0.1.0 did with them.
  */
 function literalLines(lines: string[]): boolean[] {
 	const literal = lines.map(() => false);
@@ -84,7 +88,7 @@ function literalLines(lines: string[]): boolean[] {
 			i = close + 1;
 		}
 	}
-	let fence: { char: string; length: number } | null = null;
+	let fence: { char: string; length: number; at: number } | null = null;
 	for (; i < lines.length; i++) {
 		const m = /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(lines[i]);
 		if (fence) {
@@ -92,9 +96,10 @@ function literalLines(lines: string[]): boolean[] {
 			if (m && m[1].charAt(0) === fence.char && m[1].length >= fence.length && !m[2].trim()) fence = null;
 		} else if (m && !(m[1].charAt(0) === "`" && m[2].includes("`"))) {
 			literal[i] = true;
-			fence = { char: m[1].charAt(0), length: m[1].length };
+			fence = { char: m[1].charAt(0), length: m[1].length, at: i };
 		}
 	}
+	if (fence) for (let k = fence.at; k < lines.length; k++) literal[k] = false;
 	return literal;
 }
 

@@ -140,6 +140,24 @@ describe("upsertBlock keeps what the user wrote", () => {
 		expect(upsertBlock(out, "## Code", block)).toBe(out);
 		expect(existingBlock(out)).toBe("- **r** · 1 commit · +1 −0 · 1 file");
 	});
+
+	it("does not add another block on every run when a code fence was never closed", () => {
+		const note = "# Day\n\n```js\nconst draft = 1;\n\nStill writing this.\n";
+		const first = upsertBlock(note, "## Code", block);
+		expect(first).toBe(`${note}\n## Code\n\n${block}\n`);
+		const second = upsertBlock(first, "## Code", block2);
+		expect(second.split(START_MARKER)).toHaveLength(2);
+		expect(second).toBe(first.replace(block, block2));
+		expect(upsertBlock(second, "## Code", block2)).toBe(second);
+	});
+
+	it("still replaces a block that sits below a code fence that was never closed", () => {
+		// 0.1.0 replaced this block in place; a second heading and a second block must not appear.
+		const note = `# Day\n\n\`\`\`\nnever closed\n\n## Code\n\n${block}\n\nafter\n`;
+		expect(upsertBlock(note, "## Code", block2)).toBe(note.replace(block, block2));
+		const noBlockYet = "# Day\n\n```\nnever closed\n\n## Code\n\nafter\n";
+		expect(upsertBlock(noBlockYet, "## Code", block)).toBe(`# Day\n\n\`\`\`\nnever closed\n\n## Code\n\n${block}\n\nafter\n`);
+	});
 });
 
 describe("daily note paths and templates", () => {
