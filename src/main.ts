@@ -1,6 +1,6 @@
 import { Notice, Platform, Plugin, requestUrl } from "obsidian";
 import { collectRepoDay, collectRepoWeek } from "./core/collect";
-import { applyTemplate, dailyNotePath, headingText, minimalDailyBody, renderDailyBlock, upsertBlock } from "./core/daily";
+import { applyTemplate, dailyNotePath, headingText, minimalDailyBody, updateDailyNote } from "./core/daily";
 import { isoWeek, isoWeekDates, previousIsoWeek, today, type IsoWeek } from "./core/dates";
 import { isGitRepo, repoFacts } from "./core/git";
 import { OllamaClient } from "./core/ollama";
@@ -53,10 +53,6 @@ export default class CodeCompanionPlugin extends Plugin {
 		const date = today();
 		const authors = parseAuthorList(s.authors);
 		const results = s.repos.map((repo) => collectRepoDay(repo, this.runGitFor(repo.path), authors, s.state[repo.path], date));
-		const block = renderDailyBlock(
-			results.map((r) => r.day),
-			date,
-		);
 		const path = dailyNotePath(s.dailyFolder, s.dailyFormat, date);
 		const basename = path.split("/").pop()?.replace(/\.md$/, "") ?? date;
 		try {
@@ -67,7 +63,13 @@ export default class CodeCompanionPlugin extends Plugin {
 				if (s.dailyTemplate) new Notice(`Template "${s.dailyTemplate}" not found; creating a minimal daily note.`);
 				content = minimalDailyBody(date, s.heading);
 			}
-			const updated = upsertBlock(content, s.heading, block);
+			// A repository git failed for keeps the commit lines an earlier run wrote into the block.
+			const updated = updateDailyNote(
+				content,
+				s.heading,
+				results.map((r) => r.day),
+				date,
+			);
 			if (updated !== content) await writeNote(this.vault, path, updated);
 			// The bookkeeping (last commit seen per repository) is only advanced once the note is written.
 			for (let i = 0; i < s.repos.length; i++) {

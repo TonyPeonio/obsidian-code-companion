@@ -16,7 +16,12 @@ export interface RepoDay {
 	remoteUrl?: string;
 	/** Set when git failed for this repository; shown instead of commits. */
 	error?: string;
+	/** With `error`: the lines an earlier run wrote for this repository, written again as they were. */
+	kept?: string[];
 }
+
+/** Under kept lines, so it is clear they were not read from git on this run. */
+const KEPT_NOTE = "  - git failed on the last run, so the lines above are from an earlier run: ";
 
 /** Up to `max` repo-relative paths, then `+N more`. */
 export function abbreviateFiles(paths: string[], max = 5): string {
@@ -47,7 +52,8 @@ export function renderDailyBlock(repos: RepoDay[], today: string): string {
 	if (repos.length === 0) lines.push("- No repositories configured. Add one in Code Companion's settings.");
 	for (const r of repos) {
 		if (r.error) {
-			lines.push(`- **${r.name}** · git failed: ${r.error}`);
+			if (r.kept?.length) lines.push(...r.kept, `${KEPT_NOTE}${r.error}`);
+			else lines.push(`- **${r.name}** · git failed: ${r.error}`);
 			continue;
 		}
 		const commits = sortByDate(r.commits);
@@ -63,6 +69,48 @@ export function renderDailyBlock(repos: RepoDay[], today: string): string {
 	}
 	lines.push(END_MARKER);
 	return lines.join("\n");
+}
+
+/** A block's lines per repository: the `- **name** · …` line and the indented lines under it. */
+function blockSections(inner: string): string[][] {
+	const sections: string[][] = [];
+	let current: string[] | undefined;
+	for (const line of inner.split("\n")) {
+		if (line.startsWith("- **")) {
+			current = [line];
+			sections.push(current);
+		} else if (current && /^\s+\S/.test(line)) current.push(line);
+		else current = undefined;
+	}
+	return sections;
+}
+
+/**
+ * When git fails for a repository on a re-run (an unplugged drive, a timeout), the commit lines
+ * the block already holds for it are kept instead of being replaced by the failure alone. The
+ * earlier run moved the bookmark past those commits, so no later day would write them again.
+ * `previousInner` is the block as it is in the note now (`existingBlock`).
+ */
+export function keepFailedSections(repos: RepoDay[], previousInner: string | undefined): RepoDay[] {
+	if (previousInner === undefined || !repos.some((r) => r.error)) return repos;
+	const sections = blockSections(previousInner);
+	const seen = new Map<string, number>();
+	return repos.map((r) => {
+		// Repositories with the same name are told apart by their order in the block.
+		const nth = seen.get(r.name) ?? 0;
+		seen.set(r.name, nth + 1);
+		if (!r.error) return r;
+		const prefix = `- **${r.name}** · `;
+		const section = sections.filter((s) => s[0].startsWith(prefix))[nth];
+		const kept = section?.filter((line) => !line.startsWith(KEPT_NOTE));
+		// Only commit lines are worth keeping; "no commits" or an earlier failure gives way to this one.
+		return kept?.some((line) => line.startsWith("  - `")) ? { ...r, kept } : r;
+	});
+}
+
+/** The daily note with today's block written into it: what "Log today's work" saves. */
+export function updateDailyNote(content: string, heading: string, repos: RepoDay[], today: string): string {
+	return upsertBlock(content, heading, renderDailyBlock(keepFailedSections(repos, existingBlock(content)), today));
 }
 
 function escapeRegExp(s: string): string {

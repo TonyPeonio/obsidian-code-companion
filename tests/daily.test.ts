@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { collectRepoDay } from "../src/core/collect";
-import { END_MARKER, START_MARKER, abbreviateFiles, applyTemplate, dailyNotePath, existingBlock, headingText, minimalDailyBody, renderCommitLine, renderDailyBlock, upsertBlock } from "../src/core/daily";
+import { END_MARKER, START_MARKER, abbreviateFiles, applyTemplate, dailyNotePath, existingBlock, headingText, minimalDailyBody, renderCommitLine, renderDailyBlock, updateDailyNote, upsertBlock, type RepoDay } from "../src/core/daily";
 import { startOfDay } from "../src/core/dates";
 import { writeNote } from "../src/core/vault";
 import { FakeVault, commit, fakeGit, logRecord } from "./fakes";
@@ -157,6 +157,62 @@ describe("upsertBlock keeps what the user wrote", () => {
 		expect(upsertBlock(note, "## Code", block2)).toBe(note.replace(block, block2));
 		const noBlockYet = "# Day\n\n```\nnever closed\n\n## Code\n\nafter\n";
 		expect(upsertBlock(noBlockYet, "## Code", block)).toBe(`# Day\n\n\`\`\`\nnever closed\n\n## Code\n\n${block}\n\nafter\n`);
+	});
+});
+
+describe("a re-run on which git fails for a repository", () => {
+	const repo = { name: "proj", path: "E:\\dev\\proj" };
+	const other = { name: "other", path: "C:\\dev\\other" };
+	const authors = ["tony@example.com"];
+	const answers = { diff: "", status: "", remote: "" };
+	const morning = logRecord({ short: "0000003", date: "2026-11-07T09:00:00-07:00", subject: "this morning", files: ["3\t1\tsrc/a.ts"] });
+	// What "Log today's work" writes: the note with today's block for these repositories.
+	const write = (content: string, days: RepoDay[]) => updateDailyNote(content, "## Code", days, TODAY);
+	const SECTION = "- **proj** · 1 commit · +3 −1 · 1 file\n  - `0000003` this morning (src/a.ts)\n";
+
+	it("keeps the commits an earlier run wrote for that repository", () => {
+		const first = collectRepoDay(repo, fakeGit({ ...answers, log: morning }), authors, undefined, TODAY);
+		const quiet = collectRepoDay(other, fakeGit({ ...answers, log: "" }), authors, undefined, TODAY);
+		const note1 = write(`# Day\n\nTyped by hand.\n\n## Code\n`, [first.day, quiet.day]);
+		expect(note1).toContain(SECTION);
+
+		// Evening: the drive with the repository is unplugged, every git call fails.
+		const second = collectRepoDay(repo, fakeGit({}), authors, first.next, TODAY);
+		expect(second.day.error).toMatch(/fatal/);
+		const note2 = write(note1, [second.day, quiet.day]);
+		expect(note2).toContain(SECTION);
+		expect(note2).toMatch(/git failed on the last run, so the lines above are from an earlier run: fatal/);
+		expect(note2).toContain("- **other** · no commits");
+		expect(note2).toContain("Typed by hand.");
+		expect(note2.split(START_MARKER)).toHaveLength(2);
+
+		// Failing again changes nothing; when git works again the section is rebuilt from git.
+		expect(write(note2, [second.day, quiet.day])).toBe(note2);
+		const third = collectRepoDay(repo, fakeGit({ ...answers, log: morning }), authors, second.next, TODAY);
+		expect(write(note2, [third.day, quiet.day])).toBe(note1);
+
+		// Why the lines must be kept: the morning run moved the bookmark past its commit, so the
+		// next day's run does not bring it back.
+		const nextDay = collectRepoDay(repo, fakeGit({ ...answers, log: morning }), authors, second.next, "2026-11-08");
+		expect(nextDay.day.commits).toEqual([]);
+	});
+
+	it("shows only the failure when the block held no commits for that repository", () => {
+		const failed: RepoDay = { name: "proj", commits: [], error: "fatal: not a git repository" };
+		const fresh = write("# Day\n\n## Code\n", [failed]);
+		expect(fresh).toContain("- **proj** · git failed: fatal: not a git repository\n");
+		expect(write(fresh, [failed])).toBe(fresh);
+		const quietBefore = write("# Day\n\n## Code\n", [{ name: "proj", commits: [] }]);
+		expect(write(quietBefore, [failed])).toBe(fresh);
+	});
+
+	it("keeps the right section when two repositories have the same name", () => {
+		const a = collectRepoDay(repo, fakeGit({ ...answers, log: "" }), authors, undefined, TODAY);
+		const b = collectRepoDay({ name: "proj", path: "D:\\work\\proj" }, fakeGit({ ...answers, log: morning }), authors, undefined, TODAY);
+		const note1 = write("## Code\n", [a.day, b.day]);
+		const failedB: RepoDay = { name: "proj", commits: [], error: "fatal: unplugged" };
+		const note2 = write(note1, [a.day, failedB]);
+		expect(note2).toContain(`- **proj** · no commits\n${SECTION}  - git failed on the last run`);
 	});
 });
 

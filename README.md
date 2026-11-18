@@ -102,7 +102,9 @@ its own; when that pair exists it is replaced wherever it is, otherwise the bloc
 under the heading (which is appended to the note when missing). Markers and headings inside a
 fenced code block (one that is closed) or the properties are ignored, and a start marker without
 its end marker is left alone, so only the block itself is ever replaced. Uncommitted work comes from `git diff --numstat HEAD`
-plus the untracked count of `git status --porcelain`.
+plus the untracked count of `git status --porcelain`. When git fails for a repository (a drive that
+is not plugged in, a timeout) and the block already holds commits for it from an earlier run, those
+lines are written again as they were, with a line under them that gives the git error.
 
 **Links.** `origin` (or the override) is parsed in ssh (`git@host:owner/repo.git`), `ssh://` and
 `https://` forms. GitHub and unknown hosts use `/commit/<hash>`, GitLab `/-/commit/<hash>`,
