@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { logWindow, nextState, selectCommits } from "../src/core/bookkeeping";
-import { commit } from "./fakes";
+import { collectRepoDay } from "../src/core/collect";
+import { commit, fakeGit, logRecord } from "./fakes";
 
 const MIDNIGHT = "2026-11-07T00:00:00-07:00";
 
@@ -40,6 +41,43 @@ describe("selectCommits", () => {
 	it("drops commits with unparseable dates", () => {
 		const bad = commit({ short: "0000005", date: "not a date" });
 		expect(selectCommits([bad, now], logWindow(undefined, MIDNIGHT))).toEqual([now]);
+	});
+});
+
+describe("running Log today's work twice on a day that picked up older commits", () => {
+	const repo = { name: "proj", path: "C:\\dev\\proj" };
+	const TODAY = "2026-11-07";
+	const bookmark = logRecord({ short: "0000001", date: "2026-11-06T16:00:00-07:00", subject: "logged yesterday afternoon" });
+	const evening = logRecord({ short: "0000002", date: "2026-11-06T20:00:00-07:00", subject: "yesterday evening" });
+	const morning = logRecord({ short: "0000003", date: "2026-11-07T09:00:00-07:00", subject: "this morning" });
+	const afternoon = logRecord({ short: "0000004", date: "2026-11-07T15:00:00-07:00", subject: "this afternoon" });
+	const answers = { diff: "", status: "", remote: "" };
+	const subjects = (r: { day: { commits: Array<{ subject: string }> } }) => r.day.commits.map((c) => c.subject).sort();
+
+	it("keeps yesterday evening's commit in the block on the second run", () => {
+		const start = { lastLoggedHash: "0000001".padEnd(40, "0"), lastLoggedAt: "2026-11-06T16:00:00-07:00" };
+		const first = collectRepoDay(repo, fakeGit({ ...answers, log: morning + evening + bookmark }), ["tony@example.com"], start, TODAY);
+		expect(subjects(first)).toEqual(["this morning", "yesterday evening"]);
+
+		// Same day, one more commit. The block is replaced, so it must still hold everything the first run wrote.
+		const git = fakeGit({ ...answers, log: afternoon + morning + evening + bookmark });
+		const second = collectRepoDay(repo, git, ["tony@example.com"], first.next, TODAY);
+		expect(subjects(second)).toEqual(["this afternoon", "this morning", "yesterday evening"]);
+		expect(git.calls.find((c) => c[0] === "log")).toContain("--after=2026-11-06T16:00:00-07:00");
+
+		// A third run changes nothing, and the next day starts from the newest commit again.
+		const third = collectRepoDay(repo, fakeGit({ ...answers, log: afternoon + morning + evening + bookmark }), ["tony@example.com"], second.next, TODAY);
+		expect(subjects(third)).toEqual(subjects(second));
+		const nextDay = collectRepoDay(repo, fakeGit({ ...answers, log: afternoon + morning + evening + bookmark }), ["tony@example.com"], third.next, "2026-11-08");
+		expect(subjects(nextDay)).toEqual([]);
+	});
+
+	it("keeps it too when the first run of the day found no commit from today", () => {
+		const start = { lastLoggedHash: "0000001".padEnd(40, "0"), lastLoggedAt: "2026-11-06T16:00:00-07:00" };
+		const first = collectRepoDay(repo, fakeGit({ ...answers, log: evening + bookmark }), ["tony@example.com"], start, TODAY);
+		expect(subjects(first)).toEqual(["yesterday evening"]);
+		const second = collectRepoDay(repo, fakeGit({ ...answers, log: morning + evening + bookmark }), ["tony@example.com"], first.next, TODAY);
+		expect(subjects(second)).toEqual(["this morning", "yesterday evening"]);
 	});
 });
 

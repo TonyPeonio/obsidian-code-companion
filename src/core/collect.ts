@@ -39,7 +39,7 @@ export interface DailyResult {
  */
 export function collectRepoDay(repo: RepoConfig, runGit: RunGit | null, configuredAuthors: string[], state: RepoState | undefined, today: string): DailyResult {
 	if (!runGit) return { day: { name: repo.name, commits: [], error: "git is not available on this machine" }, next: state };
-	const window = logWindow(state, startOfDay(today));
+	const window = logWindow(state, startOfDay(today), today);
 	try {
 		const authors = authorsFor(runGit, configuredAuthors);
 		// `--after` filters on committer date; author dates are compared in selectCommits. Reach a day
@@ -48,7 +48,7 @@ export function collectRepoDay(repo: RepoConfig, runGit: RunGit | null, configur
 		const raw = parseGitLog(runGit(logArgs({ after, authors })));
 		const commits = selectCommits(filterByAuthor(raw, authors), window, state);
 		const day: RepoDay = { name: repo.name, commits, workingTree: workingTree(runGit), remoteUrl: remoteFor(runGit, repo) };
-		return { day, next: nextState(commits, state) };
+		return { day, next: nextState(commits, state, window, today) };
 	} catch (err) {
 		return { day: { name: repo.name, commits: [], error: gitError(err) }, next: state };
 	}

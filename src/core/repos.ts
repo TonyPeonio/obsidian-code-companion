@@ -17,6 +17,10 @@ export interface RepoState {
 	lastLoggedHash: string;
 	/** Author date (ISO 8601 with offset) of that commit. */
 	lastLoggedAt: string;
+	/** Local date (`YYYY-MM-DD`) of a run that picked up commits from before that day's midnight. */
+	carriedOn?: string;
+	/** Where that run's window started (the bookmark's author date at the time); used by later runs on `carriedOn`. */
+	carriedAfter?: string;
 }
 
 export type RepoStates = Record<string, RepoState>;
