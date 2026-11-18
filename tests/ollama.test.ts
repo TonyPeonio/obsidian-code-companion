@@ -53,6 +53,29 @@ describe("OllamaClient", () => {
 		expect((body.options as Record<string, unknown>).temperature).toBe(0.2);
 	});
 
+	it("says that Ollama cannot be reached when both transports fail, as happens when it is not running", async () => {
+		const { fetch } = fakeFetch(() => {
+			throw new TypeError("Failed to fetch");
+		});
+		const refused = async (): Promise<never> => {
+			throw new Error("net::ERR_CONNECTION_REFUSED");
+		};
+		const client = new OllamaClient(() => "http://localhost:11434", fetch, refused);
+		const chat = client.chat({ model: "x", messages: [] });
+		await expect(chat).rejects.toBeInstanceOf(OllamaError);
+		await expect(chat).rejects.toThrow("Cannot reach Ollama at http://localhost:11434. Is it running? (net::ERR_CONNECTION_REFUSED)");
+		await expect(client.version()).rejects.toThrow(/Cannot reach Ollama at http:\/\/localhost:11434/);
+	});
+
+	it("names the URL when something other than Ollama answers there", async () => {
+		const { fetch } = fakeFetch(() => {
+			throw new TypeError("Failed to fetch");
+		});
+		const client = new OllamaClient(() => "http://localhost:8080", fetch, async () => ({ status: 200, text: "<html>It works!</html>" }));
+		await expect(client.chat({ model: "x", messages: [] })).rejects.toThrow(/http:\/\/localhost:8080 did not answer like Ollama/);
+		await expect(client.listModels()).rejects.toThrow(/did not answer like Ollama/);
+	});
+
 	it("turns HTTP errors into OllamaError and strips leaked think tags", async () => {
 		const { fetch } = fakeFetch(() => new Response(JSON.stringify({ error: "model 'x' not found" }), { status: 404 }));
 		const client = new OllamaClient(() => "http://localhost:11434", fetch);

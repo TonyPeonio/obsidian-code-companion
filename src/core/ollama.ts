@@ -97,9 +97,7 @@ export class OllamaClient {
 			if (req.signal?.aborted) throw err;
 			if (this.fallbackPost) {
 				body.stream = false;
-				const r = await this.fallbackPost(url, JSON.stringify(body), "POST");
-				if (r.status >= 400) throw new OllamaError(extractError(r.text, r.status), r.status);
-				const json = JSON.parse(r.text) as Record<string, unknown>;
+				const json = await this.viaFallback(this.fallbackPost, url, JSON.stringify(body), "POST");
 				const raw = ((json.message ?? {}) as Record<string, unknown>).content;
 				const content = stripThinkTags(typeof raw === "string" ? raw : "");
 				req.onDelta?.(content);
@@ -139,13 +137,31 @@ export class OllamaClient {
 		} catch (err) {
 			if (err instanceof OllamaError) throw err;
 			if (signal?.aborted) throw err;
-			if (this.fallbackPost) {
-				const r = await this.fallbackPost(url, payload, method);
-				if (r.status >= 400) throw new OllamaError(extractError(r.text, r.status), r.status);
-				return JSON.parse(r.text) as Record<string, unknown>;
-			}
+			if (this.fallbackPost) return this.viaFallback(this.fallbackPost, url, payload, method);
 			throw new OllamaError(`Cannot reach Ollama at ${this.baseUrl}. Is it running? (${(err as Error).message})`);
 		}
+	}
+
+	/**
+	 * The second transport. When it fails too, nothing is listening at the URL; when it gets an
+	 * answer that is not a JSON object, something other than Ollama is. Both are said in words
+	 * the user can act on instead of the transport's own error.
+	 */
+	private async viaFallback(post: FallbackPost, url: string, payload: string | undefined, method: "GET" | "POST"): Promise<Record<string, unknown>> {
+		let r: { status: number; text: string };
+		try {
+			r = await post(url, payload, method);
+		} catch (err) {
+			throw new OllamaError(`Cannot reach Ollama at ${this.baseUrl}. Is it running? (${(err as Error).message})`);
+		}
+		if (r.status >= 400) throw new OllamaError(extractError(r.text, r.status), r.status);
+		try {
+			const json: unknown = JSON.parse(r.text);
+			if (json && typeof json === "object" && !Array.isArray(json)) return json as Record<string, unknown>;
+		} catch {
+			// not JSON: reported below
+		}
+		throw new OllamaError(`The server at ${this.baseUrl} did not answer like Ollama. Check the Ollama URL in settings.`);
 	}
 }
 
