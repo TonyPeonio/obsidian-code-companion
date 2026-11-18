@@ -5,9 +5,9 @@ import { isoWeek, isoWeekDates, previousIsoWeek, today, type IsoWeek } from "./c
 import { isGitRepo, repoFacts } from "./core/git";
 import { OllamaClient } from "./core/ollama";
 import { parseAuthorList, repoNameFromPath, type RepoConfig } from "./core/repos";
-import { scanRepo, renderTodoNote, type TodoRepoResult } from "./core/todos";
-import { writeNote } from "./core/vault";
-import { filterCitations, parseSummaryBullets, renderWeeklyReport, reportPath, summarySystemPrompt, summaryUserMessage, type RepoWeek } from "./core/weekly";
+import { isTodoNote, scanRepo, renderTodoNote, type TodoRepoResult } from "./core/todos";
+import { writeGeneratedNote, writeNote } from "./core/vault";
+import { filterCitations, isWeeklyReport, parseSummaryBullets, renderWeeklyReport, reportPath, summarySystemPrompt, summaryUserMessage, type RepoWeek } from "./core/weekly";
 import { gitAvailable, isDirectory, makeRunGit, readSourceFile } from "./node-fs";
 import { ObsidianVault } from "./obsidian-vault";
 import { RepoModal, type RepoValidator } from "./repo-modal";
@@ -121,7 +121,7 @@ export default class CodeCompanionPlugin extends Plugin {
 		const content = renderWeeklyReport(week, isoWeekDates(week), repos, { model: summarized ? s.model : undefined, generatedOn: today() });
 		const path = reportPath(s.reportsFolder, week);
 		try {
-			await writeNote(this.vault, path, content);
+			await writeGeneratedNote(this.vault, path, content, isWeeklyReport);
 			const commits = repos.reduce((n, r) => n + r.commits.length, 0);
 			new Notice(`${commits} commit${commits === 1 ? "" : "s"} in the report ${path}.`);
 			await this.app.workspace.openLinkText(path.replace(/\.md$/, ""), "", false);
@@ -157,7 +157,7 @@ export default class CodeCompanionPlugin extends Plugin {
 		}
 		const content = renderTodoNote(results, s.editor, { generatedOn: today(), showAge: s.todoBlame });
 		try {
-			await writeNote(this.vault, s.todoNote, content);
+			await writeGeneratedNote(this.vault, s.todoNote, content, isTodoNote);
 			const total = results.reduce((n, r) => n + r.hits.length, 0);
 			new Notice(`${total} marker${total === 1 ? "" : "s"} written to ${s.todoNote}.`);
 			await this.app.workspace.openLinkText(s.todoNote.replace(/\.md$/, ""), "", false);

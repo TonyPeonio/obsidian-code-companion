@@ -66,6 +66,13 @@ export interface ReportOptions {
 	generatedOn?: string;
 }
 
+/** The start of every report's last line; a note without it was not written by the report command. */
+export const REPORT_SIGNATURE = "Written by Code Companion";
+
+export function isWeeklyReport(text: string): boolean {
+	return text.includes(REPORT_SIGNATURE);
+}
+
 export function renderWeeklyReport(week: IsoWeek, dates: string[], repos: RepoWeek[], opts: ReportOptions = {}): string {
 	const label = isoWeekLabel(week);
 	const all = repos.flatMap((r) => r.commits);
@@ -117,7 +124,7 @@ export function renderWeeklyReport(week: IsoWeek, dates: string[], repos: RepoWe
 	}
 	const hasSummary = repos.some((r) => r.summary && r.summary.length > 0);
 	lines.push("---", "");
-	lines.push(`Written by Code Companion${opts.generatedOn ? ` on ${opts.generatedOn}` : ""} from \`git log\` on this machine.${hasSummary && opts.model ? ` Summaries by ${opts.model} from commit messages only; every cited hash was checked against the week's commits.` : ""}`);
+	lines.push(`${REPORT_SIGNATURE}${opts.generatedOn ? ` on ${opts.generatedOn}` : ""} from \`git log\` on this machine.${hasSummary && opts.model ? ` Summaries by ${opts.model} from commit messages only; every cited hash was checked against the week's commits.` : ""}`);
 	return lines.join("\n").replace(/\n{3,}/g, "\n\n") + "\n";
 }
 

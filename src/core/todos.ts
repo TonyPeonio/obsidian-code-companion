@@ -168,11 +168,18 @@ function cell(s: string): string {
 
 export const TODO_ROW_CAP = 500;
 
+/** The sentence every TODO note carries; a note without it was not written by the scan. */
+export const TODO_NOTE_SIGNATURE = "Code Companion rewrites this note on every scan.";
+
+export function isTodoNote(text: string): boolean {
+	return text.includes(TODO_NOTE_SIGNATURE);
+}
+
 export function renderTodoNote(repos: TodoRepoResult[], scheme: EditorScheme, opts: { cap?: number; generatedOn?: string; showAge?: boolean } = {}): string {
 	const cap = opts.cap ?? TODO_ROW_CAP;
 	const total = repos.reduce((n, r) => n + r.hits.length, 0);
 	const lines: string[] = ["# TODOs", ""];
-	lines.push(`${plural(total, "marker")} across ${plural(repos.length, "repository", "repositories")}${opts.generatedOn ? `, scanned ${opts.generatedOn}` : ""}. Code Companion rewrites this note on every scan.`);
+	lines.push(`${plural(total, "marker")} across ${plural(repos.length, "repository", "repositories")}${opts.generatedOn ? `, scanned ${opts.generatedOn}` : ""}. ${TODO_NOTE_SIGNATURE}`);
 	if (total > cap) lines.push("", `> [!warning] Showing the first ${thousands(cap)} of ${thousands(total)} markers. Fix a few, narrow the markers in settings, or scan fewer repositories.`);
 	lines.push("");
 	let budget = cap;
