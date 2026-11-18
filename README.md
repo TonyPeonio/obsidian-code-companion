@@ -91,14 +91,17 @@ time zone, so a commit belongs to the day you made it.
 written commit is remembered per repository (`data.json`). The next run again takes everything since
 midnight, so re-running the same day replaces the block with the same commits; when the remembered
 commit is older than today, the window starts there instead, so commits from a day you never logged
-land in today's block marked with their date.
+land in today's block marked with their date. That run also remembers where its window started, and
+every later run on the same day starts there too, so the older commits stay in the block.
 
 **The block.** The daily note is `<folder>/<format>.md` with moment-style tokens (`YYYY`, `MM`, `DD`,
 `MMM`, `ddd`, `[literal]`; the format may contain `/`). A missing note is created from the template
 setting (`{{date}}`, `{{date:FORMAT}}`, `{{title}}`, `{{time}}`) or from a minimal body. The block
-lives between `<!-- code-companion:start -->` and `<!-- code-companion:end -->`; when the markers
-exist they are replaced wherever they are, otherwise the block is inserted right under the heading
-(which is appended to the note when missing). Uncommitted work comes from `git diff --numstat HEAD`
+lives between `<!-- code-companion:start -->` and `<!-- code-companion:end -->`, each on a line of
+its own; when that pair exists it is replaced wherever it is, otherwise the block is inserted right
+under the heading (which is appended to the note when missing). Markers and headings inside a
+fenced code block or the properties are ignored, and a start marker without its end marker is left
+alone, so only the block itself is ever replaced. Uncommitted work comes from `git diff --numstat HEAD`
 plus the untracked count of `git status --porcelain`.
 
 **Links.** `origin` (or the override) is parsed in ssh (`git@host:owner/repo.git`), `ssh://` and
@@ -136,7 +139,9 @@ plain path. The note is capped at 500 rows with a notice. Age (off by default, s
 ## Privacy and network use
 
 Git runs locally; nothing is fetched or pushed. The plugin writes only to the daily note, the
-reports folder and the TODO note you configure. The model is optional, off by default, and when on
+reports folder and the TODO note you configure. The weekly report and the TODO note are rewritten
+as a whole each time their command runs, so text you add to them is replaced; a note at one of
+those paths that Code Companion did not write is left as it is and a notice tells you. The model is optional, off by default, and when on
 it is sent commit messages only (hashes, dates, subjects, bodies), never file contents, to the
 Ollama URL you set (localhost by default). No telemetry, no accounts.
 
