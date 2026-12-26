@@ -1,5 +1,5 @@
 // Git through an injected runner, so the core never spawns a process itself. The plugin passes
-// `execFileSync("git", args, { cwd })`; tests pass a table of canned answers.
+// `makeRunGit` from `node-fs.ts`; tests pass a table of canned answers.
 
 /** Runs `git <args>` in the repository folder and returns stdout; throws when git fails. */
 export type RunGit = (args: string[]) => string;

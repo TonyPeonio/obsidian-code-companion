@@ -8,7 +8,7 @@ import { parseAuthorList, repoNameFromPath, type RepoConfig } from "./core/repos
 import { isTodoNote, scanRepo, renderTodoNote, type TodoRepoResult } from "./core/todos";
 import { writeGeneratedNote, writeNote } from "./core/vault";
 import { filterCitations, isWeeklyReport, parseSummaryBullets, renderWeeklyReport, reportPath, summarySystemPrompt, summaryUserMessage, type RepoWeek } from "./core/weekly";
-import { gitAvailable, isDirectory, makeRunGit, readSourceFile } from "./node-fs";
+import { findGit, gitAvailable, isDirectory, makeRunGit, readSourceFile } from "./node-fs";
 import { ObsidianVault } from "./obsidian-vault";
 import { RepoModal, type RepoValidator } from "./repo-modal";
 import { DEFAULT_SETTINGS, type CodeCompanionSettings } from "./settings";
@@ -18,7 +18,8 @@ export default class CodeCompanionPlugin extends Plugin {
 	settings: CodeCompanionSettings = { ...DEFAULT_SETTINGS };
 	client!: OllamaClient;
 	vault!: ObsidianVault;
-	private hasGit: boolean | null = null;
+	/** The git that answered `--version`. A failure is not remembered, so git can be installed meanwhile. */
+	private workingGit: string | null = null;
 
 	async onload(): Promise<void> {
 		await this.loadSettings();
@@ -208,7 +209,7 @@ export default class CodeCompanionPlugin extends Plugin {
 		if (!isDirectory(path)) return { ok: false, error: "That folder does not exist." };
 		if (this.settings.repos.some((r) => r.path.toLowerCase() === path.toLowerCase())) return { ok: false, error: "That repository is already in the list." };
 		const runGit = this.runGitFor(path);
-		if (!runGit) return { ok: false, error: "git was not found on this machine. Install git and make sure it is on PATH." };
+		if (!runGit) return { ok: false, error: "git was not found on this machine. Install git and make sure it is on PATH. A git inside a configured repository is not used." };
 		if (!isGitRepo(runGit)) return { ok: false, error: "That folder is not inside a git working tree." };
 		const facts = repoFacts(runGit);
 		const root = facts.toplevel || path;
@@ -216,9 +217,14 @@ export default class CodeCompanionPlugin extends Plugin {
 	}
 
 	private runGitFor(repoPath: string) {
-		if (!Platform.isDesktopApp) return null;
-		if (this.hasGit === null) this.hasGit = gitAvailable();
-		return this.hasGit && repoPath.trim() ? makeRunGit(repoPath.trim()) : null;
+		if (!Platform.isDesktopApp || !repoPath.trim()) return null;
+		const git = findGit(
+			repoPath.trim(),
+			this.settings.repos.map((r) => r.path),
+		);
+		if (!git || (git !== this.workingGit && !gitAvailable(git))) return null;
+		this.workingGit = git;
+		return makeRunGit(repoPath.trim(), git);
 	}
 
 	async loadSettings(): Promise<void> {
